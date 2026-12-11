@@ -9,6 +9,7 @@ from __future__ import annotations
 from ..schemas.common import AuditResult, Check, CheckStatus, SourceType
 from ..schemas.company import PeriodData
 from ..schemas.valuation import DcfResult, FcfSchedule, ForecastResult, WaccCalculation
+from ..valuation.capm import MAX_TAX, MAX_WACC, MIN_WACC
 
 
 def _pct(x: float | None) -> str:
@@ -131,10 +132,17 @@ def run_audit(
     # ---- 5. WACC --------------------------------------------------------------
     if wacc and wacc.wacc.value is not None:
         w = wacc.wacc.value
-        if not 0.005 <= w <= 0.30:
+        # Same bounds the model itself accepts, so a valid high-rate valuation
+        # (small caps) is not blocked by a narrower audit threshold.
+        if not MIN_WACC <= w <= MAX_WACC:
             add("WACC range", CheckStatus.FAIL,
-                f"WACC {_pct(w)} outside [0.5%, 30%] — check rate inputs (decimals expected).",
+                f"WACC {_pct(w)} outside [{MIN_WACC:.1%}, {MAX_WACC:.0%}] — "
+                "check rate inputs (decimals expected).",
                 "critical", block=True)
+        elif w > 0.30:
+            add("WACC range", CheckStatus.WARNING,
+                f"WACC {_pct(w)} is high for a long-run discount rate — "
+                "verify the rate inputs.", "warning")
         else:
             add("WACC range", CheckStatus.PASS, f"WACC {_pct(w)} within plausible bounds.")
         ew, dw = (wacc.equity_weight.value or 0), (wacc.debt_weight.value or 0)
@@ -162,26 +170,48 @@ def run_audit(
         g, w = dcf.terminal_growth, dcf.discount_rate
         perp = next((m for m in dcf.terminal_methods if m.method == "perpetuity_growth"), None)
         if perp is not None and not perp.valid:
-            add("Terminal value (perpetuity)", CheckStatus.FAIL,
-                perp.issue or "Perpetuity terminal value undefined.", "critical", block=True)
+            # An unavailable perpetuity method is only blocking when it is the
+            # method that produced the valuation. If the exit multiple is in
+            # use, the perpetuity failure is an unused alternative: warn.
+            detail = perp.issue or "Perpetuity terminal value undefined."
+            # Blocking when perpetuity is what the user asked for (or nothing
+            # valid came out); only a warning when it is an unused alternative.
+            requested = dcf.requested_method or dcf.selected_method
+            if not dcf.valid or requested == "perpetuity_growth":
+                add("Terminal value (perpetuity)", CheckStatus.FAIL, detail,
+                    "critical", block=True)
+            else:
+                add("Terminal value (perpetuity)", CheckStatus.WARNING,
+                    detail + f" The selected method is '{dcf.selected_method}', so "
+                    "the headline valuation is not affected.", "warning")
         elif perp is not None:
             add("Terminal value (perpetuity)", CheckStatus.PASS,
                 f"WACC {w:.2%} > g {g:.2%}; TV finite.")
         if dcf.exit_multiple is not None and not 0.5 <= dcf.exit_multiple <= 40:
             add("Terminal value (exit multiple)", CheckStatus.WARNING,
                 f"Exit multiple {dcf.exit_multiple:.1f}x outside typical [0.5x, 40x].", "warning")
+        # The headline number may come from the exit multiple, so measure the
+        # share of EV that the *selected* method actually contributes.
+        tv_share_method = next(
+            (m for m in dcf.terminal_methods
+             if m.method == dcf.selected_method and m.valid), None) or perp
         tv_share = None
-        if perp and perp.valid and perp.pv_terminal_value and dcf.enterprise_value:
-            tv_share = perp.pv_terminal_value / dcf.enterprise_value
+        if (tv_share_method and tv_share_method.valid
+                and tv_share_method.pv_terminal_value and dcf.enterprise_value):
+            tv_share = tv_share_method.pv_terminal_value / dcf.enterprise_value
             status = CheckStatus.WARNING if tv_share > 0.80 else CheckStatus.PASS
             add("Terminal value share of EV", status,
-                f"PV(TV) = {tv_share:.0%} of enterprise value"
+                f"PV(TV) ({tv_share_method.label}) = {tv_share:.0%} of enterprise value"
                 + (" — valuation is dominated by the terminal assumption."
                    if status == CheckStatus.WARNING else "."),
                 "warning" if status == CheckStatus.WARNING else "info")
         if not dcf.valid:
             add("DCF computed", CheckStatus.FAIL,
                 dcf.issue or "DCF did not produce a valuation.", "critical", block=True)
+        elif dcf.enterprise_value is None or dcf.equity_value is None:
+            add("DCF computed", CheckStatus.FAIL,
+                "DCF marked valid but missing enterprise or equity value.",
+                "critical", block=True)
         else:
             add("DCF computed", CheckStatus.PASS,
                 f"EV {dcf.enterprise_value:,.0f}, equity {dcf.equity_value:,.0f}.")
@@ -212,9 +242,9 @@ def run_audit(
 
     # ---- 8. tax treatment -----------------------------------------------------
     tax_rate = values.get("tax_rate")
-    if tax_rate is None or not 0 <= tax_rate <= 0.50:
+    if tax_rate is None or not 0 <= tax_rate <= MAX_TAX:
         add("Tax treatment", CheckStatus.FAIL,
-            f"Tax rate {_pct(tax_rate)} outside [0%, 50%].", "critical", block=True)
+            f"Tax rate {_pct(tax_rate)} outside [0%, {MAX_TAX:.0%}].", "critical", block=True)
     else:
         add("Tax treatment", CheckStatus.PASS,
             f"Tax rate {_pct(tax_rate)} applied to EBIT (unlevered NOPAT treatment).")

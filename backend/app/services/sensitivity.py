@@ -53,8 +53,14 @@ def build_sensitivity(
     tables: list[SensitivityTable] = []
 
     base_wacc = base_dcf.discount_rate
-    base_growth = base_values.get("terminal_growth") or 0.025
-    base_exit = base_values.get("exit_multiple") or 10.0
+    # `or` would turn a deliberate 0% terminal growth into 2.5% and centre the
+    # grid (and its highlighted base cell) on a value the valuation never used.
+    base_growth = base_values.get("terminal_growth")
+    if base_growth is None:
+        base_growth = 0.025
+    base_exit = base_values.get("exit_multiple")
+    if base_exit is None:
+        base_exit = 10.0
     base_price = base_dcf.implied_share_price
 
     # ---- WACC x terminal growth ---------------------------------------------
@@ -62,7 +68,10 @@ def build_sensitivity(
     growths = [round(base_growth + i * growth_step, 6) for i in range(-2, 3)]
 
     def price_at_growth(w: float, g: float) -> float | None:
-        return _safe_price(compute, forced_wacc=w, overrides={"terminal_growth": g})
+        # Terminal growth only enters the perpetuity TV. Force that method, or
+        # this table would be identical in every column for an exit-multiple run.
+        return _safe_price(compute, forced_wacc=w, overrides={"terminal_growth": g},
+                           forced_terminal="perpetuity_growth")
 
     grid = calculate_sensitivity_matrix(price_at_growth, waccs, growths)
     tables.append(SensitivityTable(
@@ -112,8 +121,12 @@ def build_sensitivity(
             if base_v is None:
                 continue
             lo_v, hi_v = base_v + lo_delta, base_v + hi_delta
-            low = _safe_price(compute, overrides={key: lo_v})
-            high = _safe_price(compute, overrides={key: hi_v})
+            # Each terminal input only moves the valuation through its own
+            # method; without forcing it the swing would read as 0.
+            forced = {"terminal_growth": "perpetuity_growth",
+                      "exit_multiple": "exit_multiple"}.get(key)
+            low = _safe_price(compute, overrides={key: lo_v}, forced_terminal=forced)
+            high = _safe_price(compute, overrides={key: hi_v}, forced_terminal=forced)
         swing = tornado_swing(base_price, low, high)
         tornado.append(TornadoItem(
             input_key=key, label=label, low=lo_v, high=hi_v,

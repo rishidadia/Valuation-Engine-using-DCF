@@ -44,6 +44,8 @@ typed, stateful viewer over the backend's Pydantic contracts.
 │  data/providers/  base (DataProvider ABC, HttpClient w/ retries)      │
 │               sec.py (EDGAR XBRL) · yahoo.py (prices, OLS beta)       │
 │               fred.py (DGS10) · excel.py (workbook ingestion)         │
+│               nse.py (XBRL, bhavcopy, NIFTY) · brokers.py             │
+│               (Kite / Angel One / Dhan, probed, bhavcopy fallback)    │
 │               public_company.py (composite + curated peers)           │
 │               registry in __init__.py: register_provider/get_provider │
 │                                                                       │
@@ -53,7 +55,7 @@ typed, stateful viewer over the backend's Pydantic contracts.
 │               llm.py (optional, narrative text only)                  │
 └───────────────────────────────┬───────────────────────────────────────┘
                                 │
-        SEC EDGAR · Yahoo Finance · FRED · uploaded .xlsx · SQLite/PG
+  SEC EDGAR · Yahoo Finance · NSE India · broker APIs · FRED · .xlsx · SQLite/PG
 ```
 
 ## The workflow graph

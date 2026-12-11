@@ -12,6 +12,16 @@ from ..schemas.valuation import ComparablesResult, DcfResult, PeerMetrics
 
 MIN_PEERS = 2
 
+_SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
+
+
+def _money(value: float, currency: str | None) -> str:
+    """Per-share prices in prose carry a currency, never a bare number."""
+    symbol = _SYMBOLS.get((currency or "").upper())
+    if symbol:
+        return f"{symbol}{value:,.2f}"
+    return f"{value:,.2f} {currency}".strip() if currency else f"{value:,.2f}"
+
 
 def _stats(values: list[float | None]) -> dict:
     clean = [v for v in values if v is not None and v == v]
@@ -26,6 +36,7 @@ def build_comparables(
     subject_price: float | None,
     subject_shares: float | None,
     dcf: DcfResult | None,
+    currency: str | None = None,
 ) -> ComparablesResult:
     notes: list[str] = []
     usable = [p for p in peers if (p.ev_revenue or p.ev_ebitda or p.ev_ebit or p.pe)]
@@ -109,8 +120,9 @@ def build_comparables(
                 "comps_median_price": mid,
                 "spread": dcf.implied_share_price / mid - 1,
                 "commentary": (
-                    f"DCF implies {dcf.implied_share_price:,.2f} vs comps median "
-                    f"{mid:,.2f} ({dcf.implied_share_price / mid - 1:+.1%})."
+                    f"DCF implies {_money(dcf.implied_share_price, currency)} vs comps "
+                    f"median {_money(mid, currency)} "
+                    f"({dcf.implied_share_price / mid - 1:+.1%})."
                 ),
             }
             notes.append(dcf_vs["commentary"])

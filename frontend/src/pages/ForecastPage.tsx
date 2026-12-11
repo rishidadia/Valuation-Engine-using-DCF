@@ -1,7 +1,7 @@
 /** FORECAST — driver-based projection with historical comparison. */
 import HistoryForecast from "../charts/HistoryForecast";
 import { ContextLabel, SectionHeader } from "../components/ui";
-import { fmtMoney, fmtPct, tipFor } from "../lib/format";
+import { currencySymbol, fmtMoney, fmtPct, tipFor } from "../lib/format";
 import { useValuation } from "../state/ValuationContext";
 
 export default function ForecastPage() {
@@ -12,6 +12,7 @@ export default function ForecastPage() {
   const f = view.forecast;
   const hist = view.historical_periods;
   const histRows = view.historical?.rows ?? [];
+  const cur = currencySymbol(view.company?.currency);
 
   return (
     <div>
@@ -30,7 +31,7 @@ export default function ForecastPage() {
       />
 
       <div className="mb-5">
-        <HistoryForecast historical={hist} forecast={f} />
+        <HistoryForecast historical={hist} forecast={f} currency={view?.company?.currency} />
       </div>
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
@@ -74,16 +75,16 @@ export default function ForecastPage() {
                   {fmtPct(y.revenue_growth.value)}
                 </td>
                 <td className="num px-3 py-1.5 text-[12px] text-white tip" data-tip={tipFor(y.revenue)}>
-                  {fmtMoney(y.revenue.value)}
+                  {fmtMoney(y.revenue.value, cur)}
                 </td>
                 <td className="num px-3 py-1.5 text-[12px] tip" data-tip={tipFor(y.ebit_margin)}>
                   {fmtPct(y.ebit_margin.value)}
                 </td>
-                <td className="num px-3 py-1.5 text-[12px] tip" data-tip={tipFor(y.ebit)}>{fmtMoney(y.ebit.value)}</td>
-                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.da)}>{fmtMoney(y.da.value)}</td>
-                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.capex)}>{fmtMoney(y.capex.value)}</td>
-                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.change_nwc)}>{fmtMoney(y.change_nwc.value)}</td>
-                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.ebitda)}>{fmtMoney(y.ebitda.value)}</td>
+                <td className="num px-3 py-1.5 text-[12px] tip" data-tip={tipFor(y.ebit)}>{fmtMoney(y.ebit.value, cur)}</td>
+                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.da)}>{fmtMoney(y.da.value, cur)}</td>
+                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.capex)}>{fmtMoney(y.capex.value, cur)}</td>
+                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.change_nwc)}>{fmtMoney(y.change_nwc.value, cur)}</td>
+                <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.ebitda)}>{fmtMoney(y.ebitda.value, cur)}</td>
               </tr>
             ))}
           </tbody>
@@ -112,7 +113,7 @@ export default function ForecastPage() {
                 {["revenue_growth", "gross_margin", "ebit_margin", "ebitda_margin", "effective_tax_rate",
                   "da_pct", "capex_pct", "nwc_pct", "fcf_margin"].map((k) => (
                   <td key={k} className="num px-3 py-1.5 text-[12px] text-muted">
-                    {r.values[k] ? fmtPct(r.values[k].value) : "—"}
+                    {r.values[k]?.value != null ? fmtPct(r.values[k].value) : "—"}
                   </td>
                 ))}
               </tr>

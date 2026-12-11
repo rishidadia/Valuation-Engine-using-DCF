@@ -2,13 +2,14 @@
 import { Fragment, useState } from "react";
 import FcfChart from "../charts/FcfChart";
 import { ContextLabel, SectionHeader } from "../components/ui";
-import { fmtMoney, fmtPct, fmtValue, tipFor } from "../lib/format";
+import { currencySymbol, fmtMoney, fmtPct, fmtValue, tipFor } from "../lib/format";
 import { useValuation } from "../state/ValuationContext";
 
 export default function FcfPage() {
   const { view } = useValuation();
   const [open, setOpen] = useState<string | null>(null);
   const fcf = view?.fcf;
+  const cur = currencySymbol(view?.company?.currency);
 
   if (!fcf) {
     return <div className="panel px-4 py-6 text-[13px] text-muted">No FCF schedule — run a valuation first.</div>;
@@ -35,7 +36,7 @@ export default function FcfPage() {
       />
 
       <div className="mb-5">
-        <FcfChart schedule={fcf} />
+        <FcfChart schedule={fcf} currency={view?.company?.currency} />
       </div>
 
       <div className="panel overflow-x-auto">
@@ -59,17 +60,17 @@ export default function FcfPage() {
                   >
                     <td className="px-3 py-1.5 text-[11px] text-dim">{isOpen ? "▾" : "▸"}</td>
                     <td className="num px-3 py-1.5 text-[12px] text-accent">{y.period}</td>
-                    <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.revenue)}>{fmtMoney(y.revenue.value)}</td>
-                    <td className="num px-3 py-1.5 text-[12px] tip" data-tip={tipFor(y.ebit)}>{fmtMoney(y.ebit.value)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] text-muted tip" data-tip={tipFor(y.revenue)}>{fmtMoney(y.revenue.value, cur)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] tip" data-tip={tipFor(y.ebit)}>{fmtMoney(y.ebit.value, cur)}</td>
                     <td className="num px-3 py-1.5 text-[12px] text-muted">{fmtPct(y.tax_rate.value)}</td>
-                    <td className="num px-3 py-1.5 text-[12px] text-down/90">{fmtMoney(-Math.abs(y.tax_expense.value ?? 0))}</td>
-                    <td className="num px-3 py-1.5 text-[12px] text-muted">{fmtMoney(y.nopat.value)}</td>
-                    <td className="num px-3 py-1.5 text-[12px] text-muted">{fmtMoney(y.da.value)}</td>
-                    <td className="num px-3 py-1.5 text-[12px] text-down/90">{fmtMoney(y.capex.value)}</td>
-                    <td className="num px-3 py-1.5 text-[12px] text-down/90">{fmtMoney(y.change_nwc.value)}</td>
-                    <td className="num px-3 py-1.5 text-[13px] text-white font-medium">{fmtMoney(y.fcf.value)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] text-down/90">{fmtMoney(-Math.abs(y.tax_expense.value ?? 0), cur)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] text-muted">{fmtMoney(y.nopat.value, cur)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] text-muted">{fmtMoney(y.da.value, cur)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] text-down/90">{fmtMoney(y.capex.value, cur)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] text-down/90">{fmtMoney(y.change_nwc.value, cur)}</td>
+                    <td className="num px-3 py-1.5 text-[13px] text-white font-medium">{fmtMoney(y.fcf.value, cur)}</td>
                     <td className="num px-3 py-1.5 text-[12px] text-muted">{y.discount_factor?.toFixed(4) ?? "—"}</td>
-                    <td className="num px-3 py-1.5 text-[12px] text-accent">{fmtMoney(y.pv_fcf)}</td>
+                    <td className="num px-3 py-1.5 text-[12px] text-accent">{fmtMoney(y.pv_fcf, cur)}</td>
                   </tr>
                   {isOpen && (
                     <tr>
@@ -79,13 +80,13 @@ export default function FcfPage() {
                             <div className="micro mb-2">Calculation walk — {y.period}</div>
                             <ol className="space-y-1.5 text-[12.5px]">
                               <Step n="1" text={`EBIT margin applied: ${fmtPct(y.ebit.value && y.revenue.value ? y.ebit.value / y.revenue.value : null)} of revenue`} />
-                              <Step n="2" text={`Tax on EBIT = ${fmtMoney(y.ebit.value)} × ${fmtPct(y.tax_rate.value)} = ${fmtMoney(y.tax_expense.value)}`} />
-                              <Step n="3" text={`NOPAT = ${fmtMoney(y.ebit.value)} − ${fmtMoney(y.tax_expense.value)} = ${fmtMoney(y.nopat.value)}`} />
-                              <Step n="4" text={`+ D&A  ${fmtMoney(y.da.value)}`} />
-                              <Step n="5" text={`− CapEx  ${fmtMoney(y.capex.value)}`} />
-                              <Step n="6" text={`− ΔNWC  ${fmtMoney(y.change_nwc.value)}`} />
-                              <Step n="7" text={`= FCF  ${fmtMoney(y.fcf.value)}`} strong />
-                              <Step n="8" text={`× DF ${y.discount_factor?.toFixed(6) ?? "—"} = PV ${fmtMoney(y.pv_fcf)}`} strong />
+                              <Step n="2" text={`Tax on EBIT = ${fmtMoney(y.ebit.value, cur)} × ${fmtPct(y.tax_rate.value)} = ${fmtMoney(y.tax_expense.value, cur)}`} />
+                              <Step n="3" text={`NOPAT = ${fmtMoney(y.ebit.value, cur)} − ${fmtMoney(y.tax_expense.value, cur)} = ${fmtMoney(y.nopat.value, cur)}`} />
+                              <Step n="4" text={`+ D&A  ${fmtMoney(y.da.value, cur)}`} />
+                              <Step n="5" text={`− CapEx  ${fmtMoney(y.capex.value, cur)}`} />
+                              <Step n="6" text={`− ΔNWC  ${fmtMoney(y.change_nwc.value, cur)}`} />
+                              <Step n="7" text={`= FCF  ${fmtMoney(y.fcf.value, cur)}`} strong />
+                              <Step n="8" text={`× DF ${y.discount_factor?.toFixed(6) ?? "—"} = PV ${fmtMoney(y.pv_fcf, cur)}`} strong />
                             </ol>
                           </div>
                           <div>

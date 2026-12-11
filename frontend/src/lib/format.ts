@@ -1,9 +1,43 @@
 /** Number formatting + provenance helpers for financial display. */
 
+/** ISO currency code → printable symbol (falls back to the code itself). */
+export function currencySymbol(code?: string | null): string {
+  switch ((code ?? "").toUpperCase()) {
+    case "USD": return "$";
+    case "INR": return "₹";
+    case "EUR": return "€";
+    case "GBP": return "£";
+    case "JPY": return "¥";
+    case "": return "";
+    default: return `${(code ?? "").toUpperCase()} `;
+  }
+}
+
+/**
+ * Compact scale for chart axes: pick one divisor from the data itself so a
+ * ₹5,000 crore company and a ₹50 crore company both get readable ticks.
+ */
+export function scaleFor(values: number[]): { div: number; suffix: string } {
+  const mag = Math.max(0, ...values.filter((v) => Number.isFinite(v)).map((v) => Math.abs(v)));
+  if (mag >= 1e12) return { div: 1e12, suffix: "T" };
+  if (mag >= 1e9) return { div: 1e9, suffix: "B" };
+  if (mag >= 1e6) return { div: 1e6, suffix: "M" };
+  if (mag >= 1e3) return { div: 1e3, suffix: "K" };
+  return { div: 1, suffix: "" };
+}
+
 export function fmtMoney(v: number | null | undefined, currency = "", digits = 0): string {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   const sign = v < 0 ? "−" : "";
   const abs = Math.abs(v);
+  // An explicit decimals argument means "exact figure" (share prices, swings).
+  // Compacting there turned a ₹1,335 price into "₹1.3K".
+  if (digits > 0) {
+    return `${sign}${currency}${abs.toLocaleString("en-US", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })}`;
+  }
   const compact =
     abs >= 1e12
       ? `${(abs / 1e12).toFixed(2)}T`

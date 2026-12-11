@@ -4,7 +4,7 @@ import {
   Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid,
 } from "recharts";
 import { ContextLabel, SectionHeader } from "../components/ui";
-import { fmtMoney, fmtPct, fmtSigned } from "../lib/format";
+import { currencySymbol, fmtMoney, fmtPct, fmtSigned } from "../lib/format";
 import { useValuation } from "../state/ValuationContext";
 
 const COLORS: Record<string, string> = { base: "#58d6a9", bull: "#4ade80", bear: "#f87171", custom: "#fbbf24" };
@@ -16,6 +16,7 @@ export default function ScenariosPage() {
   const [customMargin, setCustomMargin] = useState<string>("");
 
   const sc = view?.scenarios;
+  const cur = currencySymbol(view?.company?.currency);
   useEffect(() => {
     if (sc?.active === "custom") setCustomOpen(true);
   }, [sc?.active]);
@@ -64,7 +65,7 @@ export default function ScenariosPage() {
                 {active && <span className="text-[9px] uppercase tracking-widest text-accent">active</span>}
               </div>
               <div className="num mt-2 text-[20px] text-white">
-                {s.implied_share_price != null ? fmtMoney(s.implied_share_price, "$", 2) : "n/a"}
+                {s.implied_share_price != null ? fmtMoney(s.implied_share_price, cur, 2) : "n/a"}
               </div>
               <div className="mt-1 space-y-0.5 text-[11px] text-dim">
                 <div>WACC {fmtPct(s.wacc)} · g {fmtPct(s.terminal_growth)}</div>
@@ -90,10 +91,10 @@ export default function ScenariosPage() {
               <CartesianGrid stroke="#171a21" vertical={false} />
               <XAxis dataKey="name" tick={{ fill: "#5c6371", fontSize: 11 }} axisLine={{ stroke: "#1e222c" }} tickLine={false} />
               <YAxis tick={{ fill: "#5c6371", fontSize: 10 }} axisLine={false} tickLine={false}
-                     tickFormatter={(v: number) => `$${v.toFixed(0)}`} width={44} />
+                     tickFormatter={(v: number) => `${cur}${Math.round(v).toLocaleString("en-US")}`} width={60} />
               <Tooltip
                 contentStyle={{ background: "#0d0f13", border: "1px solid #1e222c", borderRadius: 0, fontSize: 12 }}
-                formatter={(v: number) => [`$${v.toFixed(2)}`, "implied price"]}
+                formatter={(v: number) => [fmtMoney(v, cur, 2), "implied price"]}
               />
               <ReferenceLine y={view?.summary?.current_share_price ?? 0} stroke="#8b93a7" strokeDasharray="3 3" />
               <Bar dataKey="price" barSize={42}>
@@ -111,7 +112,7 @@ export default function ScenariosPage() {
           <table className="w-full text-left">
             <thead>
               <tr className="border-b border-line">
-                {["Scenario", "Δ overrides", "WACC", "g", "EV", "Equity", "Price"].map((h) => (
+                {["Scenario", "Overrides (absolute)", "WACC", "g", "EV", "Equity", "Price"].map((h) => (
                   <th key={h} className="micro px-3 py-2 font-normal">{h}</th>
                 ))}
               </tr>
@@ -121,13 +122,13 @@ export default function ScenariosPage() {
                 <tr key={s.name} className={`row-hover ${sc.active === s.name ? "bg-accent/5" : ""}`}>
                   <td className="px-3 py-1.5 text-[12.5px]" style={{ color: COLORS[s.name] }}>{s.label}</td>
                   <td className="px-3 py-1.5 text-[11px] text-dim max-w-[180px] truncate" title={JSON.stringify(s.overrides)}>
-                    {Object.entries(s.overrides).slice(0, 3).map(([k, v]) => `${k} ${v >= 0 ? "+" : ""}${v.toFixed(3)}`).join(", ") || "—"}
+                    {Object.entries(s.overrides).slice(0, 3).map(([k, v]) => fmtOverride(k, v)).join(", ") || "—"}
                   </td>
                   <td className="num px-3 py-1.5 text-[12px]">{fmtPct(s.wacc)}</td>
                   <td className="num px-3 py-1.5 text-[12px]">{fmtPct(s.terminal_growth)}</td>
                   <td className="num px-3 py-1.5 text-[12px]">{fmtMoney(s.enterprise_value)}</td>
                   <td className="num px-3 py-1.5 text-[12px]">{fmtMoney(s.equity_value)}</td>
-                  <td className="num px-3 py-1.5 text-[12px] text-white">{fmtMoney(s.implied_share_price, "$", 2)}</td>
+                  <td className="num px-3 py-1.5 text-[12px] text-white">{fmtMoney(s.implied_share_price, cur, 2)}</td>
                 </tr>
               ))}
             </tbody>
@@ -159,8 +160,11 @@ export default function ScenariosPage() {
               disabled={busy}
               onClick={() => {
                 const overrides: Record<string, number> = {};
-                if (customGrowth.trim() !== "") overrides.revenue_growth = Number(customGrowth) / 100;
-                if (customMargin.trim() !== "") overrides.ebit_margin = Number(customMargin) / 100;
+                // Percent boxes: only finite numbers go out, never NaN/Infinity.
+                const growth = Number(customGrowth);
+                const margin = Number(customMargin);
+                if (customGrowth.trim() !== "" && Number.isFinite(growth)) overrides.revenue_growth = growth / 100;
+                if (customMargin.trim() !== "" && Number.isFinite(margin)) overrides.ebit_margin = margin / 100;
                 void applyScenario("custom", overrides);
               }}
             >
@@ -174,4 +178,11 @@ export default function ScenariosPage() {
       </div>
     </div>
   );
+}
+
+/** Scenario overrides are absolute values: rates as %, beta as a number, multiples as x. */
+function fmtOverride(key: string, v: number): string {
+  if (key === "exit_multiple") return `${key} ${v.toFixed(2)}x`;
+  if (key === "beta") return `${key} ${v.toFixed(2)}`;
+  return `${key} ${(v * 100).toFixed(2)}%`;
 }

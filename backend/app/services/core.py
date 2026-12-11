@@ -51,9 +51,12 @@ def run_forecast(periods: list[PeriodData], values: dict[str, float | None],
 
 def run_wacc(periods: list[PeriodData], values: dict[str, float | None], options, *,
              debt_instruments: list[dict] | None = None,
-             peers: list | None = None, private: bool = False) -> WaccCalculation:
+             peers: list | None = None, private: bool = False,
+             beta_source: str | None = None,
+             risk_free_source: str | None = None) -> WaccCalculation:
     return build_wacc(values, options, periods, debt_instruments=debt_instruments,
-                      peers=peers, private=private)
+                      peers=peers, private=private, beta_source=beta_source,
+                      risk_free_source=risk_free_source)
 
 
 def run_fcf(forecast: ForecastResult, tax_rate: float, wacc: float, *,

@@ -5,7 +5,7 @@ import GlobalLoader from "./GlobalLoader";
 import WorkflowNav from "./WorkflowNav";
 import { AuditBadge, Notice } from "./ui";
 import { ErrorBanner } from "./ui";
-import { fmtMoney, fmtPct, fmtSigned } from "../lib/format";
+import { currencySymbol, fmtMoney, fmtPct, fmtSigned } from "../lib/format";
 import { useValuation } from "../state/ValuationContext";
 
 export default function Layout() {
@@ -14,6 +14,7 @@ export default function Layout() {
   const location = useLocation();
   const s = view?.summary;
   const company = view?.company ?? s?.company;
+  const cur = currencySymbol(company?.currency);
 
   return (
     <div className="min-h-screen">
@@ -35,7 +36,7 @@ export default function Layout() {
                 )}
                 {s?.current_share_price != null && (
                   <span className="num text-[12px] text-muted">
-                    {fmtMoney(s.current_share_price, "$", 2)}
+                    {fmtMoney(s.current_share_price, cur, 2)}
                   </span>
                 )}
               </div>
@@ -110,8 +111,8 @@ export default function Layout() {
                     Model estimate vs market — always compared side by side.
                   </p>
                   <dl className="mt-2 space-y-1.5 text-[12px]">
-                    <Row k="Market price (real)" v={fmtMoney(s?.current_share_price, "$", 2)} />
-                    <Row k="Our estimate / share" v={fmtMoney(s?.implied_share_price, "$", 2)} />
+                    <Row k="Market price (real)" v={fmtMoney(s?.current_share_price, cur, 2)} />
+                    <Row k="Our estimate / share" v={fmtMoney(s?.implied_share_price, cur, 2)} />
                     <Row k="Difference vs market" v={fmtSigned(s?.upside_downside)} />
                     <Row k="WACC (discount rate)" v={fmtPct(s?.wacc)} />
                     <Row k="Terminal growth" v={fmtPct(s?.terminal_growth)} />

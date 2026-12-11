@@ -14,7 +14,7 @@ from ..schemas.common import Assumption, SourceType, SourcedValue, Unit, ValueSt
 from ..schemas.company import PeriodData
 from ..schemas.valuation import HistoricalAnalysis, RatioRow
 
-TAX_RATE_FLOOR, TAX_RATE_CEIL = 0.0, 0.50
+TAX_RATE_FLOOR, TAX_RATE_CEIL = 0.0, 0.75  # matches MAX_TAX in valuation/capm.py
 
 
 def _cost(v: float | None) -> float | None:
@@ -249,9 +249,16 @@ def analyze(periods: list[PeriodData], *, private: bool = False) -> HistoricalAn
         growth_est = max(min(growth_est, 0.30), -0.15)  # clip extreme history
     prop("revenue_growth", "Revenue Growth", growth_est, Unit.PERCENT,
          "Median historical YoY growth, clipped to [-15%, 30%] for plausibility.")
-    prop("ebit_margin", "EBIT Margin", _avg("ebit_margin", 3) or _avg("ebit_margin"), Unit.PERCENT,
+    # A genuine 0% margin or 0% tax rate must not be replaced by the full-history
+    # average, so fall back on None only.
+    ebit_est = _avg("ebit_margin", 3)
+    if ebit_est is None:
+        ebit_est = _avg("ebit_margin")
+    prop("ebit_margin", "EBIT Margin", ebit_est, Unit.PERCENT,
          "Mean EBIT margin of the most recent available periods.")
-    tax_est = _avg("effective_tax_rate", 3) or _avg("effective_tax_rate")
+    tax_est = _avg("effective_tax_rate", 3)
+    if tax_est is None:
+        tax_est = _avg("effective_tax_rate")
     prop("tax_rate", "Tax Rate", tax_est, Unit.PERCENT,
          "Mean historical effective tax rate (taxes / EBT).",
          group="wacc", hist_key="effective_tax_rate")

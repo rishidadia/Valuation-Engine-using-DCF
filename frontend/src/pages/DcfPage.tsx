@@ -1,11 +1,12 @@
 /** DCF — discounting, both terminal methods, EV→equity→price bridge. */
 import { ContextLabel, SectionHeader, FormulaBox, StatTile, VerdictStrip } from "../components/ui";
-import { fmtMoney, fmtPct, fmtSigned, tipFor } from "../lib/format";
+import { currencySymbol, fmtFull, fmtMoney, fmtPct, fmtSigned } from "../lib/format";
 import { useValuation } from "../state/ValuationContext";
 
 export default function DcfPage() {
   const { view } = useValuation();
   const dcf = view?.dcf;
+  const cur = currencySymbol(view?.company?.currency);
 
   if (!dcf) {
     return <div className="panel px-4 py-6 text-[13px] text-muted">No DCF yet — run a valuation first.</div>;
@@ -21,7 +22,7 @@ export default function DcfPage() {
       <ContextLabel
         items={[
           { k: "Whose valuation", v: view?.company ? `${view.company.name}${view.company.ticker ? ` (${view.company.ticker})` : ""}` : "this company" },
-          { k: "Compared with", v: dcf.current_share_price != null ? `our estimate ↔ today's real market price (${fmtMoney(dcf.current_share_price, "$", 2)})` : "no market price (private company)" },
+          { k: "Compared with", v: dcf.current_share_price != null ? `our estimate ↔ today's real market price (${fmtMoney(dcf.current_share_price, cur, 2)})` : "no market price (private company)" },
           { k: "Method", v: dcf.selected_method.replace(/_/g, " ") + " terminal value" },
           { k: "Based on", v: "the forecast, WACC and assumptions you reviewed" },
         ]}
@@ -31,6 +32,7 @@ export default function DcfPage() {
         implied={dcf.implied_share_price}
         market={dcf.current_share_price}
         upside={dcf.upside_downside}
+        currency={view?.company?.currency}
         basis={`Discount rate ${fmtPct(dcf.discount_rate)} · terminal growth ${fmtPct(dcf.terminal_growth ?? null)} · every input is listed on the WACC and Assumptions pages.`}
       />
 
@@ -42,18 +44,18 @@ export default function DcfPage() {
       )}
 
       <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4 stagger">
-        <StatTile label="What the whole business is worth (EV)" value={fmtMoney(dcf.enterprise_value)} sub="value of all operations, before cash & debt" />
-        <StatTile label="What the shares are worth (equity)" value={fmtMoney(dcf.equity_value)} sub="EV + cash − debt" />
+        <StatTile label="What the whole business is worth (EV)" value={fmtMoney(dcf.enterprise_value, cur)} sub="value of all operations, before cash & debt" />
+        <StatTile label="What the shares are worth (equity)" value={fmtMoney(dcf.equity_value, cur)} sub="EV + cash − debt" />
         <StatTile
           label="Our value per share"
-          value={dcf.implied_share_price != null ? fmtMoney(dcf.implied_share_price, "$", 2) : "unavailable"}
-          sub={dcf.shares_outstanding ? `equity ÷ ${fmtMoney(dcf.shares_outstanding)} shares` : "shares outstanding missing"}
+          value={dcf.implied_share_price != null ? fmtMoney(dcf.implied_share_price, cur, 2) : "unavailable"}
+          sub={dcf.shares_outstanding ? `equity ÷ ${fmtFull(dcf.shares_outstanding)} shares` : "shares outstanding missing"}
           tone={dcf.implied_share_price != null ? "default" : "down"}
         />
         <StatTile
           label="vs market price"
           value={fmtSigned(dcf.upside_downside)}
-          sub={dcf.current_share_price ? `estimate compared to ${fmtMoney(dcf.current_share_price, "$", 2)} market` : "private company — no market price"}
+          sub={dcf.current_share_price ? `estimate compared to ${fmtMoney(dcf.current_share_price, cur, 2)} market` : "private company — no market price"}
           tone={(dcf.upside_downside ?? 0) >= 0 ? "up" : "down"}
         />
       </div>
@@ -81,19 +83,19 @@ export default function DcfPage() {
                     <div className="mt-2 grid grid-cols-2 gap-2 text-[12px]">
                       <div>
                         <span className="text-dim">Terminal value </span>
-                        <span className="num text-white">{fmtMoney(m.terminal_value)}</span>
+                        <span className="num text-white">{fmtMoney(m.terminal_value, cur)}</span>
                       </div>
                       <div>
                         <span className="text-dim">PV(TV) </span>
-                        <span className="num text-white">{fmtMoney(m.pv_terminal_value)}</span>
+                        <span className="num text-white">{fmtMoney(m.pv_terminal_value, cur)}</span>
                       </div>
                       <div>
                         <span className="text-dim">EV </span>
-                        <span className="num text-white">{fmtMoney(m.ev)}</span>
+                        <span className="num text-white">{fmtMoney(m.ev, cur)}</span>
                       </div>
                       <div>
                         <span className="text-dim">Price </span>
-                        <span className="num text-accent">{m.implied_share_price != null ? fmtMoney(m.implied_share_price, "$", 2) : "—"}</span>
+                        <span className="num text-accent">{m.implied_share_price != null ? fmtMoney(m.implied_share_price, cur, 2) : "—"}</span>
                       </div>
                     </div>
                     <div className="mt-1.5 text-[10.5px] text-dim">
@@ -119,12 +121,13 @@ export default function DcfPage() {
               {dcf.bridge.map((b, i) => {
                 const isTotal = ["Enterprise Value", "Equity Value", "Implied Share Price"].includes(b.label);
                 const isDiv = b.label.startsWith("÷");
+                const isPrice = b.label === "Implied Share Price";
                 return (
                   <tr key={i} className={isTotal ? "bg-ink-850" : ""}>
                     <td className={`py-2 text-[12.5px] ${isTotal ? "text-white" : "text-muted"}`}>{b.label}</td>
                     <td className="py-2 text-right">
                       <span className={`num ${isTotal ? "text-[14px] text-white" : isDiv ? "text-[12px] text-dim" : "text-[12.5px] text-[#dfe3ea]"}`}>
-                        {isDiv ? fmtMoney(b.value) : b.label.includes("price") ? fmtMoney(b.value, "$", 2) : fmtMoney(b.value)}
+                        {isDiv ? fmtFull(b.value) : isPrice ? fmtMoney(b.value, cur, 2) : fmtMoney(b.value, cur)}
                       </span>
                     </td>
                     <td className="py-2 pl-3 text-right text-[10.5px] text-dim max-w-[220px] truncate" title={b.detail}>{b.detail}</td>
@@ -140,7 +143,7 @@ export default function DcfPage() {
       <div className="mt-5 panel overflow-x-auto">
         <div className="panel-header">
           <span className="micro">PV of forecast cash flows</span>
-          <span className="num text-[11px] text-accent">Σ PV = {fmtMoney(dcf.pv_forecast_fcf)}</span>
+          <span className="num text-[11px] text-accent">Σ PV = {fmtMoney(dcf.pv_forecast_fcf, cur)}</span>
         </div>
         <table className="w-full text-left">
           <thead>
@@ -154,9 +157,9 @@ export default function DcfPage() {
             {dcf.pv_rows.map((r) => (
               <tr key={r.period} className="row-hover">
                 <td className="num px-3 py-1.5 text-[12px] text-accent">{r.period}</td>
-                <td className="num px-3 py-1.5 text-[12px]">{fmtMoney(r.fcf)}</td>
+                <td className="num px-3 py-1.5 text-[12px]">{fmtMoney(r.fcf, cur)}</td>
                 <td className="num px-3 py-1.5 text-[12px] text-muted">{r.discount_factor.toFixed(4)}</td>
-                <td className="num px-3 py-1.5 text-[12px] text-white">{fmtMoney(r.pv)}</td>
+                <td className="num px-3 py-1.5 text-[12px] text-white">{fmtMoney(r.pv, cur)}</td>
                 <td className="px-3 py-1.5">
                   <div className="h-1.5 w-32 bg-ink-850">
                     <div className="h-full bg-accent/50"
@@ -181,7 +184,7 @@ export default function DcfPage() {
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <FormulaBox
           text={`PV(FCF) = Σ FCF_t / (1 + WACC)^t   over ${dcf.forecast_years} years @ ${fmtPct(dcf.discount_rate)}`}
-          result={`= ${fmtMoney(dcf.pv_forecast_fcf)}`}
+          result={`= ${fmtMoney(dcf.pv_forecast_fcf, cur)}`}
         />
         <div className="border border-line bg-ink-850 px-3 py-2.5 text-[11.5px] text-muted leading-relaxed">
           Perpetuity: TV = FCFₙ × (1 + g) / (WACC − g) — blocked automatically when WACC ≤ g.

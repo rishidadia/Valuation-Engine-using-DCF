@@ -120,13 +120,14 @@ export function ValuationProvider({ children }: { children: ReactNode }) {
             ? "Valuation computed but BLOCKED by audit — review the Audit section."
             : "Valuation complete."
         );
+        // Let the message be readable: clearing it in `finally` hid it at once.
+        window.setTimeout(() => setNotice(null), 3000);
         return true;
       } catch (err) {
         setError(err instanceof ApiError ? err : new ApiError(0, "error", String(err)));
         return false;
       } finally {
         setBusy(false);
-        setNotice(null);
       }
     },
     [companyId]
@@ -176,6 +177,7 @@ export function ValuationProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(LS_COMPANY);
     localStorage.removeItem(LS_VALUATION);
     sessionStorage.removeItem(LS_REVIEW);
+    localStorage.removeItem(LS_MODE);
     setCompanyId(null);
     setValuationId(null);
     setView(null);

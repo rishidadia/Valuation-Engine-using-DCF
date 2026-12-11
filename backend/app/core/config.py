@@ -60,6 +60,36 @@ class Settings(BaseSettings):
     kite_api_key: str | None = None
     kite_access_token: str | None = None
 
+    # --- Broker market data (SEBI-registered REST APIs, all optional) ---
+    # Every broker listed here that has credentials is probed at run time; the
+    # first one that answers supplies the price and benchmark history (beta).
+    # If none answers, the official NSE bhavcopy is used. Fundamentals always
+    # come from NSE XBRL — none of these APIs publishes audited statements.
+    market_data_priority: str = "kite,angelone,dhan"
+    broker_history_days: int = 730
+
+    # Angel One SmartAPI (password + TOTP login; tokens are per session)
+    angel_base_url: str = "https://apiconnect.angelone.in"
+    angel_instruments_url: str = (
+        "https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json"
+    )
+    angel_api_key: str | None = None
+    angel_client_code: str | None = None
+    angel_password: str | None = None
+    angel_totp_secret: str | None = None  # base32 secret from the authenticator setup
+    angel_totp: str | None = None  # current 6-digit code, used when no secret is set
+    angel_nifty_token: str = "99926000"  # NIFTY 50 index token (SmartAPI)
+    angel_client_ip: str = "127.0.0.1"
+    angel_mac_address: str = "00:00:00:00:00:00"
+
+    # Dhan (DhanHQ API v2)
+    dhan_base_url: str = "https://api.dhan.co"
+    dhan_scrip_master_url: str = "https://images.dhan.co/api-data/api-scrip-master.csv"
+    dhan_client_id: str | None = None
+    dhan_access_token: str | None = None
+    dhan_nifty_security_id: str = "13"  # NIFTY 50 under IDX_I
+    dhan_index_segment: str = "IDX_I"
+
     http_timeout_seconds: float = 20.0
     provider_cache_ttl_seconds: int = 3600
 

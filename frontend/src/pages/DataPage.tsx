@@ -369,9 +369,21 @@ function ReviewTable({
     setSaving(true);
     setLocal(null);
     try {
-      const overrides = Object.entries(edits)
-        .filter(([, v]) => v !== "")
-        .map(([key, v]) => ({ metric: key, value: Number(v), period: review.periods.at(-1) }));
+      // Typed corrections are numbers or nothing: "abc" must not be sent as
+      // null (which the API treats as "delete this metric").
+      const parsed = Object.entries(edits).filter(([, v]) => v.trim() !== "");
+      const bad = parsed.filter(([, v]) => !Number.isFinite(Number(v.replace(/,/g, "").trim())));
+      if (bad.length > 0) {
+        setLocal(new ApiError(422, "validation_error",
+          `Not a number: ${bad.map(([k]) => k).join(", ")}. Type digits only (commas are allowed).`));
+        setSaving(false);
+        return;
+      }
+      const overrides = parsed.map(([key, v]) => ({
+        metric: key,
+        value: Number(v.replace(/,/g, "").trim()),
+        period: review.periods.at(-1),
+      }));
       await api.patchMetrics(companyId, overrides);
       // refresh review inside stored ingest state
       const fresh = await api.getCompany(companyId);

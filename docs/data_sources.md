@@ -2,7 +2,8 @@
 
 DCF labs retrieves data from public sources for Mode B (public ticker) and from the
 user's workbook for Mode A: SEC EDGAR + Yahoo + FRED for US listings, and **NSE India**
-(optionally Zerodha Kite for prices) for Indian listings. **No data point is ever
+(optionally a broker feed — Kite, Angel One or Dhan — for prices and beta) for Indian
+listings. **No data point is ever
 fabricated**: anything that cannot be retrieved is flagged as missing and surfaced for
 manual entry.
 
@@ -83,15 +84,35 @@ used anywhere in this project.
   deliberately not used.
 - **Beta**: our own OLS regression of **month-end bhavcopy closes vs NIFTY 50** over
   `NSE_BETA_MONTHS` months (default 24), using NSE's index-history endpoint for the
-  benchmark. The window, sample size and R² are recorded with the value.
+  benchmark. When a broker feed is configured and answers, daily closes from that broker
+  are used instead (see below). The window, provider, sample size and R² are recorded
+  with the value.
 - **Risk-free rate**: `INDIRLTLT01STM` (India 10-year government bond yield, monthly) via
   FRED; if unavailable a labelled 7.00% model default is used and flagged.
 - **Equity risk premium**: `INDIA_MARKET_RISK_PREMIUM` (default 6.50%) as a labelled,
   editable model assumption.
-- **Zerodha Kite (optional)**: set `KITE_API_KEY` and `KITE_ACCESS_TOKEN` (and
-  `pip install kiteconnect`) to take the price and daily beta from Kite instead. Kite
-  never supplies fundamentals — those always come from NSE filings. Without both
-  variables, the NSE bhavcopy path is used.
+- **Broker feeds (optional, preferred when they work)**: three SEBI-registered REST
+  APIs are supported for NSE price + benchmark history, in `MARKET_DATA_PRIORITY` order
+  (default `kite,angelone,dhan`):
+
+  | Broker | Variables | Notes |
+  |---|---|---|
+  | Zerodha Kite Connect | `KITE_API_KEY`, `KITE_ACCESS_TOKEN` (+ `pip install kiteconnect`) | access token is daily |
+  | Angel One SmartAPI | `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PASSWORD`, `ANGEL_TOTP_SECRET` (or `ANGEL_TOTP`) | logs in with password + TOTP; session JWT cached |
+  | Dhan (v2) | `DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN` | body-based auth headers |
+
+  Each configured broker is **probed with a live price call** for the symbol. The first
+  one that answers supplies the last price and daily closes for the beta regression
+  (stock vs NIFTY 50); if none answers, the official NSE bhavcopy is used and a warning
+  names the broker that failed. A misconfigured or expired token therefore never
+  silently replaces the working NSE path. No broker API publishes audited annual
+  statements, so **fundamentals always come from NSE XBRL filings**.
+
+  Symbol resolution uses each broker's public instrument master (SmartAPI scrip JSON,
+  Dhan CSV) and keeps only NSE cash equities (`NSE` / `E` / `EQUITY`). Index candles come
+  from the broker's NIFTY 50 instrument (`ANGEL_NIFTY_TOKEN`, default `99926000`;
+  `DHAN_NIFTY_SECURITY_ID`, default `13` under `IDX_I`), with `BROKER_HISTORY_DAYS`
+  (default 730) setting the regression window.
 - **Peers**: a curated NSE peer map (`nse_peer_tickers()`), e.g. TCS → INFY, HCLTECH,
   WIPRO. Multiples are computed from that peer's own NSE filings.
 
@@ -149,8 +170,10 @@ Audit page re-lists sources for the final report.
   (risk-free rate, beta benchmark) stay US-dollar based, so a non-USD workbook is flagged
   with an explicit warning and should have its beta, risk-free rate and MRP overridden.
 - Mode B supports two markets: **US** (SEC EDGAR XBRL fundamentals, Yahoo prices regressed
-  against SPY, FRED DGS10) and **India/NSE** (NSE XBRL filings, NSE bhavcopy/Kite prices
-  regressed against NIFTY 50, FRED India 10Y G-Sec). Other exchanges are not covered and
+  against SPY, FRED DGS10) and **India/NSE** (NSE XBRL filings, broker feed or NSE bhavcopy
+  prices regressed against NIFTY 50, FRED India 10Y G-Sec). Beta and risk-free provenance
+  is attached to the reported number, so an Indian valuation can never be labelled as a
+  SPY regression or a US Treasury yield. Other exchanges are not covered and
   fail at the fundamentals step; BSE-only symbols are rejected with a hint to use the NSE
   symbol.
 - The SEC requires a truthful contact in the request User-Agent. `SEC_USER_AGENT` defaults

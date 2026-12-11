@@ -2,6 +2,7 @@
 import {
   Bar, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid,
 } from "recharts";
+import { currencySymbol, fmtMoney, scaleFor } from "../lib/format";
 import type { FcfSchedule } from "../types/api";
 
 const COLORS = {
@@ -12,7 +13,8 @@ const COLORS = {
   fcf: "#e7e9ee",
 };
 
-export default function FcfChart({ schedule }: { schedule: FcfSchedule }) {
+export default function FcfChart({ schedule, currency }: { schedule: FcfSchedule; currency?: string | null }) {
+  const cur = currencySymbol(currency);
   const data = schedule.years.map((y) => ({
     name: y.period,
     NOPAT: y.nopat.value,
@@ -23,6 +25,11 @@ export default function FcfChart({ schedule }: { schedule: FcfSchedule }) {
     PV: y.pv_fcf ?? null,
   }));
 
+  const scale = scaleFor(
+    data.flatMap((d) => [d.NOPAT, d["D&A"], d.CapEx, d["ΔNWC"], d.FCF])
+      .filter((v): v is number => v != null),
+  );
+
   return (
     <div className="panel px-3 py-3">
       <div className="micro px-1 pb-2">FCF components per year (outflows shown negative)</div>
@@ -31,14 +38,11 @@ export default function FcfChart({ schedule }: { schedule: FcfSchedule }) {
           <CartesianGrid stroke="#171a21" vertical={false} />
           <XAxis dataKey="name" tick={{ fill: "#5c6371", fontSize: 10 }} axisLine={{ stroke: "#1e222c" }} tickLine={false} />
           <YAxis tick={{ fill: "#5c6371", fontSize: 10 }} axisLine={false} tickLine={false}
-                 tickFormatter={(v: number) => `${(v / 1e6).toFixed(0)}M`} width={46} />
+                 tickFormatter={(v: number) => `${fmtMoney(v / scale.div, "", 0)}${scale.suffix}`} width={46} />
           <Tooltip
             contentStyle={{ background: "#0d0f13", border: "1px solid #1e222c", borderRadius: 0, fontSize: 12 }}
             labelStyle={{ color: "#878e9c" }}
-            formatter={(v: number, name: string) => [
-              `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
-              name,
-            ]}
+            formatter={(v: number, name: string) => [fmtMoney(Number(v), cur, 0), name]}
           />
           <Legend wrapperStyle={{ fontSize: 10, color: "#878e9c" }} />
           <Bar dataKey="NOPAT" stackId="a" fill={COLORS.nopat} barSize={26} />

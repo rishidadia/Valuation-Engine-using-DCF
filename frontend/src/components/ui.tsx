@@ -1,6 +1,6 @@
 /** Shared UI primitives — thin borders, monospace numerics, restrained accents. */
 import type { ReactNode } from "react";
-import { AUDIT_COLORS, SOURCE_COLORS, STATUS_COLORS } from "../lib/format";
+import { AUDIT_COLORS, SOURCE_COLORS, STATUS_COLORS, currencySymbol, fmtMoney } from "../lib/format";
 import type { CheckStatus, SourceType, ValueStatus } from "../types/api";
 
 export function SourceBadge({ type }: { type: SourceType | string }) {
@@ -163,12 +163,13 @@ export function ContextLabel({ items }: { items: { k: string; v: ReactNode }[] }
  * Says plainly whether the company looks valued properly.
  */
 export function VerdictStrip({
-  implied, market, upside, basis,
+  implied, market, upside, basis, currency,
 }: {
   implied?: number | null;
   market?: number | null;
   upside?: number | null;
   basis?: string;
+  currency?: string | null;
 }) {
   if (implied == null) {
     return (
@@ -213,16 +214,14 @@ export function VerdictStrip({
         <div>
           <div className="text-[11px] text-dim">Our estimate (per share)</div>
           <div className={`${big} text-accent`}>
-            {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(implied)}
+            {fmtMoney(implied, currencySymbol(currency), 2)}
           </div>
         </div>
         <div className="text-[20px] text-dim">↔</div>
         <div>
           <div className="text-[11px] text-dim">Market price (latest close)</div>
           <div className={`${big} text-white`}>
-            {market != null
-              ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(market)
-              : "n/a"}
+            {market != null ? fmtMoney(market, currencySymbol(currency), 2) : "n/a"}
           </div>
         </div>
         {market != null && upside != null && (

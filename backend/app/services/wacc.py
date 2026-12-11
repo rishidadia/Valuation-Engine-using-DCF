@@ -14,6 +14,7 @@ from ..schemas.common import SourceType, SourcedValue, Unit, ValueStatus
 from ..schemas.company import PeriodData
 from ..schemas.valuation import BetaDetail, WaccCalculation
 from ..valuation import (
+    Weights,
     calculate_after_tax_cost_of_debt,
     calculate_capm,
     calculate_capital_weights,
@@ -40,6 +41,8 @@ def build_wacc(
     debt_instruments: list[dict] | None = None,
     peers: list | None = None,  # list[PeerMetrics] with levered_beta
     private: bool = False,
+    beta_source: str | None = None,
+    risk_free_source: str | None = None,
 ) -> WaccCalculation:
     warnings: list[str] = []
     beta_details: list[BetaDetail] = []
@@ -126,7 +129,8 @@ def build_wacc(
                 "no CAPM reference is computed."
             )
         else:
-            beta_note = ("Market regression vs SPY" if beta_method == "market"
+            beta_note = ((beta_source or "Market regression vs SPY")
+                         if beta_method == "market"
                          else "Manual beta supplied by the user")
             beta_details.append(BetaDetail(
                 ticker=None, levered_beta=beta, tax_rate=tax,
@@ -215,11 +219,25 @@ def build_wacc(
             market_value_equity=me or 0.0, market_value_debt=md or 0.0,
             formula=f"Target D/E = {de:.2f} -> w_d = {wd:.2%}, w_e = {1 - wd:.2%}",
         )
-    else:  # manual
-        we, wd = values.get("equity_weight"), values.get("debt_weight")
-        if we is None or wd is None:
-            raise MissingDataError("Manual equity/debt weights are required.")
-        weights = calculate_capital_weights(we, wd)  # validates sum == 1
+    else:  # manual weights — debt weight is the single control
+        wd = values.get("debt_weight")
+        if wd is None:
+            we = values.get("equity_weight")
+            wd = None if we is None else 1.0 - we
+        if wd is None:
+            raise MissingDataError(
+                "Manual capital structure needs a debt weight.",
+                hint="Enter Debt Weight on the Assumptions page (0.20 = 20% debt) "
+                     "or switch Capital Structure back to Current.",
+            )
+        wd = min(max(float(wd), 0.0), 1.0)
+        weights = Weights(
+            equity_weight=1.0 - wd,
+            debt_weight=wd,
+            market_value_equity=me or 0.0,
+            market_value_debt=md or 0.0,
+            formula=f"Manual weights: w_d = {wd:.2%}, w_e = {1 - wd:.2%}",
+        )
 
     wacc = calculate_wacc(weights.equity_weight, weights.debt_weight,
                           cost_of_equity, rd, tax)
@@ -258,7 +276,8 @@ def build_wacc(
         debt_weight=_sv(weights.debt_weight, Unit.RATIO, "Capital weights",
                         ValueStatus.CALCULATED, SourceType.MODEL_CALCULATION, weights.formula),
         risk_free_rate=_sv(values.get("risk_free_rate"), Unit.PERCENT,
-                           "FRED DGS10 / user", ValueStatus.RETRIEVED, SourceType.PUBLIC_API),
+                           risk_free_source or "FRED DGS10 / user", ValueStatus.RETRIEVED,
+                           SourceType.PUBLIC_API),
         beta=beta_sv,
         market_risk_premium=_sv(values.get("market_risk_premium", DEFAULT_MRP), Unit.PERCENT,
                                 "Model default / user", ValueStatus.ESTIMATED,

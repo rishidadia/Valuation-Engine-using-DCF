@@ -38,6 +38,7 @@ export default function AssumptionsPage() {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [cleared, setCleared] = useState<string[]>([]);
   const [options, setOptions] = useState<ValuationOptions>(view?.options ?? DEFAULT_OPTIONS);
+  const [inputError, setInputError] = useState<string | null>(null);
 
   useEffect(() => {
     if (view?.options) setOptions(view.options);
@@ -53,14 +54,32 @@ export default function AssumptionsPage() {
 
   const apply = async () => {
     const overrides: Record<string, number> = {};
+    const bad: string[] = [];
+    const nonFinite: string[] = [];
     for (const [k, v] of Object.entries(edits)) {
       if (v.trim() === "") continue;
-      let n = Number(v);
-      if (Number.isNaN(n)) continue;
+      // Accept "1,234.5" — copy-pasted figures come with separators.
+      const n = Number(v.replace(/,/g, "").trim());
+      if (Number.isNaN(n)) {
+        bad.push(byKey[k]?.label ?? k);
+        continue;
+      }
+      if (!Number.isFinite(n)) {
+        nonFinite.push(byKey[k]?.label ?? k);
+        continue;
+      }
       // percent fields are edited as 8.00 but stored as 0.08
-      if (byKey[k]?.unit === "percent") n = n / 100;
-      overrides[k] = n;
+      overrides[k] = byKey[k]?.unit === "percent" ? n / 100 : n;
     }
+    if (bad.length > 0 || nonFinite.length > 0) {
+      const parts = [
+        bad.length > 0 ? `not a number: ${bad.join(", ")}` : "",
+        nonFinite.length > 0 ? `too large: ${nonFinite.join(", ")}` : "",
+      ].filter(Boolean);
+      setInputError(`Cannot apply — ${parts.join("; ")}. Fix or revert the field first.`);
+      return;
+    }
+    setInputError(null);
     await applyAssumptions(overrides, cleared, options as unknown as Record<string, unknown>);
     setEdits({});
     setCleared([]);
@@ -95,6 +114,15 @@ export default function AssumptionsPage() {
           </>
         }
       />
+
+      {inputError && (
+        <div className="mb-4 flex items-start justify-between gap-3 border border-down/40 bg-down/5 px-3 py-2 text-[12px] text-down">
+          <span>{inputError}</span>
+          <button className="text-[11px] uppercase tracking-wider text-dim" onClick={() => setInputError(null)}>
+            dismiss
+          </button>
+        </div>
+      )}
 
       <ContextLabel
         items={[
@@ -280,9 +308,9 @@ export default function AssumptionsPage() {
                 </div>
               )}
               {options.capital_structure_method === "manual" && (
-                <div className="mt-2 grid grid-cols-2 gap-2">
-                  <NumField label="Equity weight" a={byKey.equity_weight} edits={edits} setEdits={setEdits} pct />
-                  <NumField label="Debt weight" a={byKey.debt_weight} edits={edits} setEdits={setEdits} pct />
+                <div className="mt-2 max-w-[180px]">
+                  <NumField label="Debt weight" a={byKey.debt_weight} edits={edits} setEdits={setEdits} />
+                  <p className="mt-1 text-[10.5px] text-dim">Ratio, e.g. 0.20 = 20% debt. Equity weight = 1 − debt weight.</p>
                 </div>
               )}
             </div>
@@ -366,7 +394,8 @@ function NumField({
   setEdits: React.Dispatch<React.SetStateAction<Record<string, string>>>;
   pct?: boolean;
 }) {
-  const raw = edits[a?.key ?? label];
+  const key = a?.key;
+  const raw = key ? edits[key] : undefined;
   const shown = raw ?? (a?.value != null ? (pct ? (a.value * 100).toFixed(2) : String(a.value)) : "");
   return (
     <Labeled label={label}>
@@ -375,14 +404,17 @@ function NumField({
           className="input !py-1"
           value={shown}
           disabled={!a?.editable}
-          onChange={(e) => setEdits((ed) => ({ ...ed, [a!.key]: e.target.value }))}
+          onChange={(e) => {
+            if (!key) return;
+            setEdits((ed) => ({ ...ed, [key]: e.target.value }));
+          }}
         />
         {pct && <span className="text-[11px] text-dim">%</span>}
       </div>
       {a && (
         <div className="mt-0.5 flex items-center gap-1.5">
-          <SourceBadge type={edits[a.key] != null ? "USER_OVERRIDE" : a.source_type} />
-          <StatusText status={edits[a.key] != null ? "Override" : a.status} />
+          <SourceBadge type={key && edits[key] != null ? "USER_OVERRIDE" : a.source_type} />
+          <StatusText status={key && edits[key] != null ? "Override" : a.status} />
         </div>
       )}
     </Labeled>

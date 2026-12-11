@@ -1,7 +1,7 @@
 /** REPORT — verdict first, then conclusions, then the supporting detail. */
 import { useState } from "react";
 import { AuditBadge, ErrorBanner, SectionHeader, VerdictStrip } from "../components/ui";
-import { fmtMoney, fmtSigned } from "../lib/format";
+import { currencySymbol, fmtMoney, fmtSigned } from "../lib/format";
 import { api, ApiError } from "../services/api";
 import { useValuation } from "../state/ValuationContext";
 
@@ -53,6 +53,7 @@ export default function ReportPage() {
     );
   }
 
+  const cur = currencySymbol(view?.company?.currency);
   const id = valuationId ?? view?.summary.id ?? null;
   const slug = (view?.company.ticker ?? view?.company.name ?? "valuation")
     .toLowerCase()
@@ -114,9 +115,10 @@ export default function ReportPage() {
         implied={s?.implied_share_price}
         market={s?.current_share_price}
         upside={s?.upside_downside}
+        currency={view?.company?.currency}
         basis={
           s
-            ? `Enterprise value ${fmtMoney(s.enterprise_value)} · equity value ${fmtMoney(s.equity_value)} · WACC ${s.wacc != null ? `${(s.wacc * 100).toFixed(2)}%` : "n/a"} · difference vs market ${fmtSigned(s.upside_downside)}.`
+            ? `Enterprise value ${fmtMoney(s.enterprise_value, cur)} · equity value ${fmtMoney(s.equity_value, cur)} · WACC ${s.wacc != null ? `${(s.wacc * 100).toFixed(2)}%` : "n/a"} · difference vs market ${fmtSigned(s.upside_downside)}.`
             : undefined
         }
       />

@@ -110,8 +110,21 @@ class HttpClient:
 
     async def json(self, url: str, **kwargs: Any) -> Any:
         resp = await self._request("GET", url, **kwargs)
+        return self._decode(resp, url)
+
+    async def post_json(self, url: str, payload: Any, **kwargs: Any) -> Any:
+        """POST a JSON body and decode the JSON response (broker REST APIs)."""
+        resp = await self._request("POST", url, json=payload, **kwargs)
+        return self._decode(resp, url)
+
+    def _decode(self, resp: httpx.Response, url: str) -> Any:
         if resp.status_code == 404:
             raise ProviderError(f"Resource not found: {url}")
+        if resp.status_code in {401, 403}:
+            raise ProviderError(
+                f"HTTP {resp.status_code} from {url} — credentials rejected or expired.",
+                hint="Broker access tokens expire daily; regenerate the token and retry.",
+            )
         if resp.status_code == 429:
             raise ProviderError(
                 f"Rate limited by {url}",

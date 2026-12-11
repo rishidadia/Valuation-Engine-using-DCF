@@ -84,7 +84,9 @@ def build_dcf(
                     "terminal_growth": terminal_growth or 0.0, "pv_factor": dfs[-1] or 0.0},
             valid=True,
         ))
-    except TerminalValueError as exc:
+    except (TerminalValueError, ValidationError) as exc:
+        # No terminal growth at all is a missing-input case, not a crash: the
+        # method is marked unavailable and the exit multiple can still run.
         methods.append(TerminalMethodResult(
             method="perpetuity_growth", label="Perpetuity Growth (Gordon)",
             valid=False, issue=exc.detail,
@@ -152,6 +154,7 @@ def build_dcf(
         pv_forecast_fcf=pv_total,
         terminal_methods=methods,
         selected_method=(selected.method if selected else options.terminal_method),
+        requested_method=options.terminal_method,
         terminal_growth=terminal_growth,
         exit_multiple=exit_multiple,
         cash=cash,

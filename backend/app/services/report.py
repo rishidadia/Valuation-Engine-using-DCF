@@ -25,11 +25,30 @@ KIND_LABEL = {
 }
 
 
+_SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥"}
+
+
+def _sym(cur: str | None) -> str:
+    """ISO code to printable symbol; unknown codes keep a trailing space."""
+    if not cur:
+        return ""
+    code = cur.upper()
+    return _SYMBOLS.get(code) or f"{code} "
+
+
 def _money(x: float | None, cur: str = "") -> str:
     if x is None:
         return "n/a"
     sign = "-" if x < 0 else ""
-    return f"{sign}{cur}{abs(x):,.0f}"
+    return f"{sign}{_sym(cur)}{abs(x):,.0f}"
+
+
+def _price(x: float | None, cur: str = "") -> str:
+    """Per-share money in prose: always with its currency and two decimals."""
+    if x is None:
+        return "n/a"
+    sign = "-" if x < 0 else ""
+    return f"{sign}{_sym(cur)}{abs(x):,.2f}"
 
 
 def _pct(x: float | None) -> str:
@@ -68,28 +87,28 @@ def build_report(
     if price is not None and market:
         if upside is not None and upside <= -0.10:
             bl.append(
-                f"OVERVALUED vs our model: the estimated value of {price:,.2f} per share is "
-                f"{abs(upside):.1%} BELOW the current market price of {market:,.2f}. "
+                f"OVERVALUED vs our model: the estimated value of {_price(price, cur)} per share is "
+                f"{abs(upside):.1%} BELOW the current market price of {_price(market, cur)}. "
                 f"At today's price the market is paying more than these cash flows justify."
             )
         elif upside is not None and upside >= 0.10:
             bl.append(
-                f"UNDERVALUED vs our model: the estimated value of {price:,.2f} per share is "
-                f"{upside:.1%} ABOVE the current market price of {market:,.2f}. "
+                f"UNDERVALUED vs our model: the estimated value of {_price(price, cur)} per share is "
+                f"{upside:.1%} ABOVE the current market price of {_price(market, cur)}. "
                 f"At today's price the market is paying less than these cash flows justify."
             )
         elif upside is not None:
             bl.append(
-                f"BROADLY IN LINE: the estimated value of {price:,.2f} per share is within "
-                f"±10% of the current market price of {market:,.2f} ({upside:+.1%})."
+                f"BROADLY IN LINE: the estimated value of {_price(price, cur)} per share is within "
+                f"±10% of the current market price of {_price(market, cur)} ({upside:+.1%})."
             )
         else:
             bl.append(
-                f"Estimated value {price:,.2f} per share vs market price {market:,.2f}."
+                f"Estimated value {_price(price, cur)} per share vs market price {_price(market, cur)}."
             )
     elif price is not None:
         bl.append(
-            f"Estimated value: {price:,.2f} per share. Private company — there is no market "
+            f"Estimated value: {_price(price, cur)} per share. Private company — there is no market "
             f"price to compare against."
         )
     else:
@@ -123,9 +142,9 @@ def build_report(
     )
     bl_rows = [
         ["Estimated value per share",
-         f"{price:,.2f}" if price is not None else "unavailable"],
+         _price(price, cur) if price is not None else "unavailable"],
         ["Current market price",
-         f"{market:,.2f}" if market else "n/a (private company)"],
+         _price(market, cur) if market else "n/a (private company)"],
         ["Difference",
          f"{upside:+.1%}" if upside is not None else "n/a"],
         ["Enterprise value", _money(dcf.enterprise_value, cur) if dcf else "n/a"],

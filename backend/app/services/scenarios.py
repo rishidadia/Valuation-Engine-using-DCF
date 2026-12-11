@@ -49,10 +49,10 @@ def apply_scenario(base_values: dict[str, float | None], name: str,
     """Absolute values for one scenario = base + template deltas (+ custom)."""
     values = {k: v for k, v in base_values.items() if v is not None}
     for key, delta in SCENARIO_TEMPLATES.get(name, {}).items():
+        # Never invent a key the base case does not use (e.g. a terminal growth
+        # rate that is None because the exit-multiple method was selected).
         if key in values:
             values[key] = values[key] + delta
-        elif key in ("exit_multiple", "terminal_growth"):
-            values[key] = delta if key == "exit_multiple" else max(delta, 0.0)
     if name == "custom":
         values.update(custom or {})
     # keep scenarios inside the same plausibility bounds as overrides

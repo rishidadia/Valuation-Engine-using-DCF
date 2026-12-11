@@ -38,7 +38,7 @@ Verify: `curl http://127.0.0.1:8000/api/health` → `{"status":"ok",...}`
 
 ```bash
 cd frontend
-npm install        # first time only
+npm install        
 npm run dev
 ```
 
@@ -100,7 +100,7 @@ dcfproject/
 
 | Stage | What happens | Page |
 |---|---|---|
-| 1. Data | Mode A: upload `.xlsx` (heuristic sheet/label/period detection, cell-level provenance `Sheet!rowN`). Mode B: ticker → SEC EDGAR fundamentals (last 8 FYs), Yahoo price + OLS beta vs SPY, FRED DGS10 risk-free. **India:** select India (NSE) → NSE annual XBRL filings (last 8 FYs), NSE bhavcopy close + OLS beta vs NIFTY 50 (or Zerodha Kite), India 10Y G-Sec risk-free. | Data Review |
+| 1. Data | Mode A: upload `.xlsx` (heuristic sheet/label/period detection, cell-level provenance `Sheet!rowN`). Mode B: ticker → SEC EDGAR fundamentals (last 8 FYs), Yahoo price + OLS beta vs SPY, FRED DGS10 risk-free. **India:** select India (NSE) → NSE annual XBRL filings (last 8 FYs), price + OLS beta vs NIFTY 50 from a broker feed (Zerodha Kite, Angel One SmartAPI, Dhan) when configured, otherwise the official NSE bhavcopy, India 10Y G-Sec risk-free. | Data Review |
 | 2. Assumptions | CAPM or manual cost of equity; beta from market regression, comparables or manual; tax, cost of debt, capital structure. Precedence: **USER OVERRIDE > user input > model estimate**. | Assumptions |
 | 3. Forecast | Driver-based 5-year forecast from historical relationships + assumptions. | Forecast |
 | 4. WACC | R_e = R_f + β·MRP; after-tax cost of debt; weights; live sliders recompute client-side with the same identities. | WACC |
@@ -133,13 +133,14 @@ dcfproject/
 | FRED DGS10 CSV | US 10-year risk-free rate | `fredgraph.csv?id=DGS10` |
 | NSE India financial-results feed + XBRL documents | **Indian** fundamentals, last 8 FYs, shares | `nseindia.com/api/corporates-financial-results` and `integrated-filing-results` → ind-AS XBRL on `nsearchives.nseindia.com` |
 | NSE India daily bhavcopy + NIFTY 50 index history | **Indian** price and beta | `sec_bhavdata_full_DDMMYYYY.csv`, `/api/historicalOR/indicesHistory` |
-| Zerodha Kite Connect (optional) | **Indian** price + daily beta instead of bhavcopy | Set `KITE_API_KEY` / `KITE_ACCESS_TOKEN`, `pip install kiteconnect` |
+| Broker feeds (optional, used only when they answer) | **Indian** price + daily beta instead of bhavcopy | Zerodha Kite: `KITE_API_KEY` / `KITE_ACCESS_TOKEN`; Angel One: `ANGEL_API_KEY` / `ANGEL_CLIENT_CODE` / `ANGEL_PASSWORD` / `ANGEL_TOTP_SECRET`; Dhan: `DHAN_CLIENT_ID` / `DHAN_ACCESS_TOKEN`. Order via `MARKET_DATA_PRIORITY` |
 | FRED `INDIRLTLT01STM` | India 10-year G-Sec risk-free rate | monthly, OECD series republished by FRED |
 | Uploaded workbook (Mode A) | Everything | `.xlsx` only, 10 MB limit, downloadable template |
 
 stooq.com is JS-challenged/blocked and is deliberately not used. **yfinance is not used
-anywhere** — Indian data comes from NSE's own filings, bhavcopy and NIFTY index history
-(or Kite when configured).
+anywhere** — Indian data comes from NSE's own filings, bhavcopy and NIFTY index history,
+and optionally from a SEBI-registered broker API (Kite / Angel One / Dhan) for price and
+beta. Fundamentals never come from a broker: none of them publishes audited statements.
 
 ### Indian (NSE) companies
 
@@ -231,8 +232,8 @@ uvicorn, and back up the database. The SEC requires a real contact in the User-A
 ## Scope and limitations
 
 - **Geography:** two markets are supported — **US** (SEC EDGAR, Yahoo/SPY, FRED DGS10)
-  and **India/NSE** (NSE XBRL filings, NSE bhavcopy/Kite prices vs NIFTY 50, FRED India
-  10Y G-Sec). Other exchanges are not covered and fail at the fundamentals step.
+  and **India/NSE** (NSE XBRL filings, broker feed or bhavcopy prices vs NIFTY 50, FRED
+  India 10Y G-Sec). Other exchanges are not covered and fail at the fundamentals step.
 - **Banks/NBFCs:** NSE filings are parsed for them too, but a FCFF DCF is not a
   meaningful model for a bank; revenue falls back to total income and this is warned.
 - **Currency:** the workbook currency is a reporting label, not an FX conversion. A EUR

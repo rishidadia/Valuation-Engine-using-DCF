@@ -4,7 +4,7 @@
       ├── SecEdgarProvider    income statement / balance sheet / cash flow (10-K)   [US]
       ├── YahooPriceProvider  share price, price history, regression beta           [US]
       ├── NseIndiaProvider    annual XBRL filings, bhavcopy closes, NIFTY beta      [IN]
-      ├── KiteMarketProvider  optional prices/beta for NSE names (Zerodha Kite)
+      ├── BrokerChain         optional Kite / Angel One / Dhan feed (price + beta)  [IN]
       └── FredRiskFreeProvider risk-free rate (US 10Y Treasury / India 10Y G-Sec)
 
 Any of these can be swapped or supplemented by implementing DataProvider — the
@@ -21,8 +21,8 @@ from ...schemas.common import SourceRecord, SourceType, SourcedValue, Unit, Valu
 from ...schemas.company import CompanyInfo, PeriodData
 from ...schemas.valuation import PeerMetrics
 from .base import DataProvider, MarketSnapshot, ProviderPayload, HttpClient, today
+from .brokers import BrokerChain
 from .fred import FredRiskFreeProvider
-from .kite import KiteMarketProvider
 from .nse import NseIndiaProvider, nse_peer_tickers
 from .sec import SecEdgarProvider
 from .yahoo import YahooPriceProvider
@@ -227,13 +227,20 @@ class PublicCompanyProvider(DataProvider):
         missing: list[str] = list(statements["missing"])
 
         market_snapshot = MarketSnapshot(market=MARKET_IN, price_currency="INR")
-        kite = KiteMarketProvider()
-        use_kite = kite.available
-        quote_url = f"https://www.nseindia.com/get-quotes/equity?symbol={ticker}"
+        # Prefer a SEBI-registered broker feed (Kite / Angel One / Dhan) when one is
+        # configured *and* answers for this symbol; otherwise the official NSE
+        # bhavcopy is used. The probe fetches the price, so a working broker costs
+        # no extra call, and a broken one only adds a warning.
+        chain = BrokerChain()
+        broker, broker_notes = await chain.select(ticker)
+        warnings.extend(broker_notes)
+        use_broker = broker is not None
+        quote_url = (None if use_broker
+                     else f"https://www.nseindia.com/get-quotes/equity?symbol={ticker}")
 
         price_res, beta_res, rf_res = await asyncio.gather(
-            kite.latest_price(ticker) if use_kite else self.nse.latest_quote(ticker),
-            kite.compute_beta(ticker) if use_kite else self.nse.compute_beta(ticker),
+            broker.latest_price(ticker) if use_broker else self.nse.latest_quote(ticker),
+            broker.compute_beta(ticker) if use_broker else self.nse.compute_beta(ticker),
             self.fred.latest_india_10y(),
             return_exceptions=True,
         )
@@ -245,18 +252,18 @@ class PublicCompanyProvider(DataProvider):
             market_snapshot.price_currency = price_res.get("currency") or "INR"
             market_snapshot.price_date = price_res["date"]
             market_snapshot.price_provider = (
-                "Zerodha Kite Connect (last traded price)" if use_kite
+                f"{broker.label} (last traded price)" if use_broker
                 else "NSE India (official bhavcopy close)"
             )
             market_snapshot.price_source_url = quote_url
             sources.append(SourceRecord(
                 id="nse-price",
-                name=("Zerodha Kite Connect quote" if use_kite
+                name=(f"{broker.label} quote" if use_broker
                       else "NSE India daily bhavcopy (sec_bhavdata_full)"),
                 source_type=SourceType.PUBLIC_API,
-                url=quote_url if use_kite else "https://www.nseindia.com/all-reports",
+                url=quote_url if not use_broker else None,
                 retrieved_at=today(),
-                description=("Last traded price on NSE." if use_kite else
+                description=(f"Last traded price on NSE from {broker.label}." if use_broker else
                              "Official NSE closing price from the published daily bhavcopy CSV."),
                 metrics=["share_price"],
             ))
@@ -268,7 +275,7 @@ class PublicCompanyProvider(DataProvider):
             market_snapshot.beta_r_squared = beta_res["r_squared"]
             market_snapshot.beta_observations = beta_res["observations"]
             market_snapshot.beta_provider = (
-                "Zerodha Kite Connect (daily closes vs NIFTY 50)" if use_kite
+                f"{broker.label} (daily closes vs NIFTY 50)" if use_broker
                 else "NSE India (month-end bhavcopy closes vs NIFTY 50)"
             )
             market_snapshot.beta_source_url = quote_url
@@ -276,17 +283,22 @@ class PublicCompanyProvider(DataProvider):
                 f"OLS regression vs {beta_res['benchmark']} — {beta_res['window']}, "
                 f"n={beta_res['observations']}, R2={beta_res['r_squared']}"
             )
-            if not use_kite:
-                sources.append(SourceRecord(
-                    id="nse-nifty50-history",
-                    name=f"NSE India {settings.nse_benchmark_index} index history",
-                    source_type=SourceType.PUBLIC_API,
-                    url="https://www.nseindia.com/reports-indices-historical-index-data",
-                    retrieved_at=today(),
-                    description=("Official NSE index history, used as the market benchmark "
-                                 "for the beta regression."),
-                    metrics=["beta"],
-                ))
+            sources.append(SourceRecord(
+                id=(f"{broker.name}-betadata" if use_broker else "nse-nifty50-history"),
+                name=(f"{broker.label} daily candles ({settings.nse_benchmark_index} + equity)"
+                      if use_broker
+                      else f"NSE India {settings.nse_benchmark_index} index history"),
+                source_type=SourceType.PUBLIC_API,
+                url=None if use_broker else
+                    "https://www.nseindia.com/reports-indices-historical-index-data",
+                retrieved_at=today(),
+                description=(
+                    f"Daily OHLC from {broker.label}, used as the market benchmark and "
+                    "the stock series for the beta regression." if use_broker else
+                    "Official NSE index history, used as the market benchmark "
+                    "for the beta regression."),
+                metrics=["beta"],
+            ))
 
         if isinstance(rf_res, Exception):
             market_snapshot.risk_free_rate = settings.india_risk_free_fallback
@@ -415,15 +427,16 @@ class PublicCompanyProvider(DataProvider):
             return None, [f"Peer {symbol}: no annual NSE filings found"]
 
         price = beta = None
-        kite = KiteMarketProvider()
+        chain = BrokerChain()
+        broker, _ = await chain.select(symbol)
         try:
-            quote = (await kite.latest_price(symbol)) if kite.available \
+            quote = (await broker.latest_price(symbol)) if broker \
                 else (await self.nse.latest_quote(symbol))
             price = quote["price"]
         except Exception as exc:  # noqa: BLE001
             warnings.append(f"Peer {symbol}: price unavailable ({getattr(exc, 'detail', exc)})")
         try:
-            b = (await kite.compute_beta(symbol)) if kite.available \
+            b = (await broker.compute_beta(symbol)) if broker \
                 else (await self.nse.compute_beta(symbol))
             beta = b["beta"]
         except Exception:
@@ -431,7 +444,9 @@ class PublicCompanyProvider(DataProvider):
 
         pm = _peer_metrics(
             symbol, statements["company"].name, periods, price, beta,
-            source="NSE India (annual XBRL filings) + NSE/Kite market data",
+            source=(f"NSE India (annual XBRL filings) + {broker.label} market data"
+                    if broker else
+                    "NSE India (annual XBRL filings) + NSE bhavcopy market data"),
             source_url=f"https://www.nseindia.com/get-quotes/equity?symbol={symbol}",
         )
         if pm is None:

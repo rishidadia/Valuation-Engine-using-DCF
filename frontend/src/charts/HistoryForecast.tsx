@@ -2,11 +2,12 @@
 import {
   Bar, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, Cell,
 } from "recharts";
+import { currencySymbol, fmtMoney, scaleFor } from "../lib/format";
 import type { ForecastResult, PeriodData } from "../types/api";
 
 export default function HistoryForecast({
-  historical, forecast,
-}: { historical: PeriodData[]; forecast?: ForecastResult | null }) {
+  historical, forecast, currency,
+}: { historical: PeriodData[]; forecast?: ForecastResult | null; currency?: string | null }) {
   const hist = historical.map((p) => ({
     name: p.period,
     revenue: p.metrics["revenue"]?.value ?? null,
@@ -21,6 +22,8 @@ export default function HistoryForecast({
   }));
   const data = [...hist, ...f];
   if (!data.length) return null;
+  const cur = currencySymbol(currency);
+  const scale = scaleFor(data.flatMap((d) => [d.revenue ?? 0, d.ebit ?? 0]));
 
   return (
     <div className="panel px-3 py-3">
@@ -38,12 +41,12 @@ export default function HistoryForecast({
           <CartesianGrid stroke="#171a21" vertical={false} />
           <XAxis dataKey="name" tick={{ fill: "#5c6371", fontSize: 10 }} axisLine={{ stroke: "#1e222c" }} tickLine={false} />
           <YAxis tick={{ fill: "#5c6371", fontSize: 10 }} axisLine={false} tickLine={false}
-                 tickFormatter={(v: number) => `${(v / 1e9).toFixed(1)}B`} width={46} />
+                 tickFormatter={(v: number) => `${fmtMoney(v / scale.div, "", 1)}${scale.suffix}`} width={46} />
           <Tooltip
             contentStyle={{ background: "#0d0f13", border: "1px solid #1e222c", borderRadius: 0, fontSize: 12 }}
             labelStyle={{ color: "#878e9c" }}
             formatter={(v: number, name: string) => [
-              `$${Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 })}`,
+              fmtMoney(Number(v), cur, 0),
               name,
             ]}
           />

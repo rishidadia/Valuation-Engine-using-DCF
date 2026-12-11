@@ -1,8 +1,13 @@
 /** Two-way sensitivity heatmap table (custom-rendered for exact cell styling). */
-import { fmtMoney } from "../lib/format";
+import { currencySymbol, fmtMoney } from "../lib/format";
 import type { SensitivityTable } from "../types/api";
 
-export default function Heatmap({ table }: { table: SensitivityTable }) {
+export default function Heatmap({ table, currency }: { table: SensitivityTable; currency?: string | null }) {
+  const cur = currencySymbol(currency);
+  // Rows are always WACC; columns are terminal growth or the exit multiple.
+  const rowLabel = (v: number) => `${(v * 100).toFixed(2)}%`;
+  const colLabel = (v: number) =>
+    table.key === "wacc_vs_exit" ? `${v.toFixed(2)}x` : `${(v * 100).toFixed(2)}%`;
   const flat = table.matrix.flat().filter((v): v is number => v != null);
   const min = flat.length ? Math.min(...flat) : 0;
   const max = flat.length ? Math.max(...flat) : 1;
@@ -28,8 +33,7 @@ export default function Heatmap({ table }: { table: SensitivityTable }) {
               </th>
               {table.col_values.map((c, j) => (
                 <th key={j} className="num border border-line bg-ink-850 px-2 py-1.5 text-[11px] text-muted">
-                  {table.unit === "price" ? c.toFixed(3).replace(/0+$/, "").replace(/\.$/, "") : c}
-                  {table.key.includes("growth") ? "" : table.key === "wacc_vs_exit" ? "x" : ""}
+                  {colLabel(c)}
                 </th>
               ))}
             </tr>
@@ -38,8 +42,7 @@ export default function Heatmap({ table }: { table: SensitivityTable }) {
             {table.row_values.map((r, i) => (
               <tr key={i}>
                 <td className="num border border-line bg-ink-850 px-2 py-1.5 text-left text-[11px] text-muted">
-                  {r.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}
-                  {table.key === "wacc_vs_growth" || table.key === "wacc_vs_exit" ? "" : ""}
+                  {rowLabel(r)}
                 </td>
                 {table.matrix[i].map((v, j) => {
                   const { bg, fg } = colorFor(v);
@@ -54,7 +57,7 @@ export default function Heatmap({ table }: { table: SensitivityTable }) {
                       style={{ background: bg, color: fg, outline: isBase ? "1px solid #58d6a9" : undefined }}
                       title={v == null ? "Undefined: WACC ≤ terminal growth" : undefined}
                     >
-                      {v == null ? "n/a" : fmtMoney(v, "$", 2)}
+                      {v == null ? "n/a" : fmtMoney(v, cur, 2)}
                     </td>
                   );
                 })}

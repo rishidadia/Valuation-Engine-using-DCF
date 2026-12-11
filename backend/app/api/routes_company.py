@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import tempfile
 from datetime import datetime, timezone
@@ -27,6 +28,14 @@ from ..schemas.company import CompanyInfo, DataReview, DataReviewRow, PeriodData
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["company"])
+
+# Revenue and balance-sheet figures are magnitudes; only profit lines (EBIT,
+# EBT, net income, ΔNWC) may legitimately be negative.
+_NON_NEGATIVE_METRICS = {
+    "revenue", "cogs", "operating_expenses", "da", "capex", "total_debt", "cash",
+    "total_assets", "total_liabilities", "shareholders_equity", "interest_expense",
+    "inventory", "accounts_receivable", "accounts_payable", "shares_outstanding",
+}
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -225,6 +234,33 @@ def patch_metrics(company_id: str, body: MetricsPatchRequest,
                     "error": "validation_error",
                     "detail": f"Unknown metric '{ov.metric}'",
                     "hint": f"Known metrics: {', '.join(sorted(METRIC_LABELS))}",
+                })
+            # A hand-entered figure is the easiest way to break every downstream
+            # number, so implausible corrections are refused instead of stored.
+            if not math.isfinite(ov.value):
+                raise HTTPException(status_code=422, detail={
+                    "error": "validation_error",
+                    "detail": f"'{ov.metric}' must be a finite number",
+                    "hint": "Type digits only — e.g. 123456789.50",
+                })
+            if abs(ov.value) > 1e15:
+                raise HTTPException(status_code=422, detail={
+                    "error": "validation_error",
+                    "detail": f"'{ov.metric}' = {ov.value:,.0f} is outside the plausible range",
+                    "hint": "Values are in the company's reporting currency (whole units), "
+                            "not millions or crores.",
+                })
+            if ov.metric in _NON_NEGATIVE_METRICS and ov.value < 0:
+                raise HTTPException(status_code=422, detail={
+                    "error": "validation_error",
+                    "detail": f"'{ov.metric}' cannot be negative (got {ov.value:,.2f})",
+                    "hint": "Store costs and balances as positive amounts; "
+                            "only profit lines may be negative.",
+                })
+            if ov.metric == "shares_outstanding" and ov.value <= 0:
+                raise HTTPException(status_code=422, detail={
+                    "error": "validation_error",
+                    "detail": "Shares outstanding must be greater than zero",
                 })
             overrides[target_period][ov.metric] = ov.value
             p = period_map[target_period]

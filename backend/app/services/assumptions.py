@@ -263,6 +263,26 @@ def build_assumptions(
         min_value=0.0, max_value=5.0,
     )
 
+    # Manual capital structure is controlled by ONE weight: debt. Equity is its
+    # complement, so the two can never fail to sum to 100%.
+    debt_weight_est = (md / (me + md)) if (me and md is not None and (me + md) > 0) else 0.0
+    assume_wd = excel_values.get("debt_weight")
+    out["debt_weight"] = Assumption(
+        key="debt_weight", label="Debt Weight", group="wacc",
+        value=assume_wd if assume_wd is not None else debt_weight_est, unit=Unit.RATIO,
+        model_estimate=debt_weight_est, user_value=assume_wd,
+        source_type=(SourceType.USER_INPUT if assume_wd is not None
+                     else SourceType.MODEL_CALCULATION if debt_weight_est > 0
+                     else SourceType.MODEL_ASSUMPTION),
+        source=("User input" if assume_wd is not None
+                else "Total debt / (market equity + total debt)" if debt_weight_est > 0
+                else "No debt — debt weight 0%"),
+        status=(ValueStatus.USER_DATA if assume_wd is not None
+                else ValueStatus.CALCULATED if debt_weight_est > 0 else ValueStatus.ESTIMATED),
+        note="Used by the manual capital structure; equity weight = 1 - debt weight.",
+        min_value=0.0, max_value=1.0,
+    )
+
     # ---- terminal + general -------------------------------------------------
     out["terminal_growth"] = Assumption(
         key="terminal_growth", label="Terminal Growth Rate", group="terminal",

@@ -170,6 +170,8 @@ class DcfResult(BaseModel):
     pv_forecast_fcf: float = 0.0
     terminal_methods: list[TerminalMethodResult] = Field(default_factory=list)
     selected_method: Literal["perpetuity_growth", "exit_multiple"] = "perpetuity_growth"
+    # What the user asked for, even if a fallback method produced the number.
+    requested_method: Literal["perpetuity_growth", "exit_multiple"] | None = None
     enterprise_value: float | None = None
     cash: float | None = None
     debt: float | None = None
@@ -335,6 +337,8 @@ class ValuationSummary(BaseModel):
     fcf_cagr: float | None = None
     audit_status: CheckStatus = CheckStatus.PASS
     blocked_reasons: list[str] = Field(default_factory=list)
+    # Which scenario produced these summary numbers (base unless switched).
+    active_scenario: str | None = None
 
 
 class ValuationView(BaseModel):

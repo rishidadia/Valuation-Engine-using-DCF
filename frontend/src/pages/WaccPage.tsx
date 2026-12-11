@@ -15,18 +15,27 @@ export default function WaccPage() {
   const [wd, setWd] = useState<number | null>(null);
 
   const live = useMemo(() => {
-    const e_rf = rf ?? wacc?.risk_free_rate.value ?? 0;
+    // The % sliders hold percent (6 meaning 6%), the model holds decimals
+    // (0.06). Convert exactly once, here, so the live panel can never disagree
+    // with the saved valuation by a factor of 100.
+    const asDecimal = (v: number | null, fallback: number) => (v == null ? fallback : v / 100);
+    const e_rf = asDecimal(rf, wacc?.risk_free_rate.value ?? 0);
     const e_beta = beta ?? wacc?.beta.value ?? 1;
-    const e_mrp = mrp ?? wacc?.market_risk_premium.value ?? 0.05;
-    const e_rd = rd ?? wacc?.cost_of_debt.value ?? 0.05;
-    const e_tax = tax ?? wacc?.tax_rate.value ?? 0.21;
-    const e_wd = wd ?? wacc?.debt_weight.value ?? 0;
-    const re = e_rf + e_beta * e_mrp;
+    const e_mrp = asDecimal(mrp, wacc?.market_risk_premium.value ?? 0.05);
+    const e_rd = asDecimal(rd, wacc?.cost_of_debt.value ?? 0.05);
+    const e_tax = asDecimal(tax, wacc?.tax_rate.value ?? 0.21);
+    const e_wd = asDecimal(wd, wacc?.debt_weight.value ?? 0);
+    // A manual expected return is an assumption in its own right: CAPM sliders
+    // must not silently replace it in the live panel.
+    const manualCoe = view?.options?.cost_of_equity_method === "manual";
+    const capmRe = e_rf + e_beta * e_mrp;
+    const re = manualCoe ? (wacc?.cost_of_equity.value ?? capmRe) : capmRe;
     const we = 1 - e_wd;
     const w = we * re + e_wd * e_rd * (1 - e_tax);
     return { rf: e_rf, beta: e_beta, mrp: e_mrp, rd: e_rd, tax: e_tax, wd: e_wd, we, re, w,
+             manualCoe, capmRe,
              changed: rf != null || beta != null || mrp != null || rd != null || tax != null || wd != null };
-  }, [rf, beta, mrp, rd, tax, wd, wacc]);
+  }, [rf, beta, mrp, rd, tax, wd, wacc, view?.options?.cost_of_equity_method]);
 
   if (!view || !wacc) {
     return <div className="panel px-4 py-6 text-[13px] text-muted">No WACC yet — run a valuation first.</div>;
@@ -42,13 +51,12 @@ export default function WaccPage() {
     if (mrp != null) overrides.market_risk_premium = mrp / 100;
     if (rd != null) overrides.cost_of_debt = rd / 100;
     if (tax != null) overrides.tax_rate = tax / 100;
-    if (wd != null) {
-      overrides.debt_weight = wd / 100;
-      overrides.equity_weight = 1 - wd / 100;
-    }
+    if (wd != null) overrides.debt_weight = wd / 100;
+    // Only a CAPM input change justifies switching the method back to CAPM.
+    const touchesCapm = rf != null || beta != null || mrp != null;
     await applyAssumptions(overrides, [], {
       ...view.options,
-      cost_of_equity_method: "capm",
+      cost_of_equity_method: touchesCapm ? "capm" : (view.options?.cost_of_equity_method ?? "capm"),
       capital_structure_method: wd != null ? "manual" : (view.options?.capital_structure_method ?? "current"),
       cost_of_debt_method: rd != null ? "manual" : (view.options?.cost_of_debt_method ?? "interest_bearing"),
       tax_rate_method: tax != null ? "manual" : (view.options?.tax_rate_method ?? "historical_effective"),
@@ -122,7 +130,9 @@ export default function WaccPage() {
         <div className="panel px-4 py-4">
           <div className="micro mb-3">Live computation — what the sliders add up to</div>
             <FormulaBox
-              text={`Re = Rf + β × MRP = ${fmtPct(live.rf)} + (${fmtNum(live.beta, 2)} × ${fmtPct(live.mrp)})`}
+              text={live.manualCoe
+                ? `Re = your manual expected return = ${fmtPct(live.re)}  (CAPM reference: ${fmtPct(live.capmRe)})`
+                : `Re = Rf + β × MRP = ${fmtPct(live.rf)} + (${fmtNum(live.beta, 2)} × ${fmtPct(live.mrp)})`}
               result={`= ${fmtPct(live.re)}`}
             />
             <div className="h-3" />
@@ -219,22 +229,24 @@ export default function WaccPage() {
   );
 }
 
-type Live = { rf: number; beta: number; mrp: number; rd: number; tax: number; wd: number; we: number; re: number; w: number; changed: boolean };
+type Live = {
+  rf: number; beta: number; mrp: number; rd: number; tax: number; wd: number;
+  we: number; re: number; w: number; manualCoe: boolean; capmRe: number; changed: boolean;
+};
 
 // live.* fields are decimals (0.05 == 5%); slider args arrive in percent space.
-function we_re(l: Live, beta: number) {
-  const re = l.rf + beta * l.mrp;
+function waccFor(l: Live, re: number) {
   return l.we * re + l.wd * l.rd * (1 - l.tax);
+}
+function we_re(l: Live, beta: number) {
+  return waccFor(l, l.manualCoe ? l.re : l.rf + beta * l.mrp);
 }
 function waccWithRf(l: Live, rfPct: number) {
-  const re = rfPct / 100 + l.beta * l.mrp;
-  return l.we * re + l.wd * l.rd * (1 - l.tax);
+  return waccFor(l, l.manualCoe ? l.re : rfPct / 100 + l.beta * l.mrp);
 }
 function waccWithMrp(l: Live, mrpPct: number) {
-  const re = l.rf + l.beta * (mrpPct / 100);
-  return l.we * re + l.wd * l.rd * (1 - l.tax);
+  return waccFor(l, l.manualCoe ? l.re : l.rf + l.beta * (mrpPct / 100));
 }
 function waccWithWd(l: Live, wd: number) {
-  const re = l.rf + l.beta * l.mrp;
-  return (1 - wd) * re + wd * l.rd * (1 - l.tax);
+  return waccFor({ ...l, we: 1 - wd, wd }, l.manualCoe ? l.re : l.rf + l.beta * l.mrp);
 }

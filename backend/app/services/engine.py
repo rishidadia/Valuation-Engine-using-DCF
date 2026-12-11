@@ -162,10 +162,17 @@ def stage_wacc(ctx: PipelineContext) -> None:
     """WACC agent stage: CAPM, weights, discount rate."""
     values = ctx.effective_values or active_values(ctx)
     ctx.effective_values = values
+    # Provenance travels with the number: an Indian beta is regressed against
+    # NIFTY 50 (or a broker feed), never presented as a US/SPY regression.
+    excel_values = ctx.excel_values or {}
     ctx.wacc = run_wacc(
         ctx.periods, values, ctx.options,
         debt_instruments=ctx.debt_instruments,
         peers=ctx.peers, private=ctx.private,
+        beta_source=(None if excel_values.get("beta") is not None
+                     else ctx.market.beta_provider),
+        risk_free_source=(None if excel_values.get("risk_free_rate") is not None
+                          else ctx.market.risk_free_source),
     )
     if ctx.wacc and ctx.wacc.cost_of_equity.value is not None:
         assumptions_svc.mark_calculated(
@@ -235,6 +242,7 @@ def stage_comparables(ctx: PipelineContext) -> None:
         ctx.base_values.get("share_price"),
         ctx.base_values.get("shares_outstanding"),
         ctx.dcf,
+        currency=ctx.company.currency,
     )
 
 
@@ -290,6 +298,7 @@ def build_view(ctx: PipelineContext, *, valuation_id: str | None = None) -> Valu
         fcf_cagr=dcf.fcf_cagr if dcf else None,
         audit_status=(ctx.audit.status if ctx.audit else CheckStatus.PASS),
         blocked_reasons=(ctx.audit.blocking_issues if ctx.audit else []),
+        active_scenario=ctx.active_scenario or "base",
     )
     return ValuationView(
         summary=summary, company=ctx.company, options=ctx.options,
